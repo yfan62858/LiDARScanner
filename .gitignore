@@ -1,0 +1,34 @@
+# macOS / Windows metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Xcode personal settings and generated build products
+xcuserdata/
+*.xcuserstate
+/DerivedData/
+/build/
+*.xcresult/
+*.xcarchive/
+*.ipa
+*.dSYM/
+*.dSYM.zip
+
+# Swift Package Manager caches (keep Package.resolved)
+.build/
+.swiftpm/
+
+# Local editor settings and secrets
+.vscode/
+.idea/
+.env
+.env.*
+!.env.example
+*.p12
+*.mobileprovision
+*.cer
+*.key
+
+# Local scan exports
+/Scans/
+/Exports/
