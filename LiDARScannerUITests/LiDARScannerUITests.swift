@@ -94,6 +94,15 @@ final class LiDARScannerUITests: XCTestCase {
         let open = app.buttons["home.openSaved"]
         XCTAssertTrue(open.waitForExistence(timeout: 10)); open.tap()
         let file = app.collectionViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "2D 平面圖")).firstMatch
+        // directoryURL is a starting-location hint. Some runtimes open the app's
+        // Documents root, so enter the fixture folder through the real picker.
+        if !file.waitForExistence(timeout: 3) {
+            let folder = app.collectionViews.cells.matching(NSPredicate(format: "label BEGINSWITH %@", "UITestSavedScans")).firstMatch
+            XCTAssertTrue(folder.waitForExistence(timeout: 10))
+            // In the Files grid the cell midpoint can fall between the icon
+            // and wrapped filename. Use its visible folder icon as the target.
+            folder.images.firstMatch.tap()
+        }
         let exists = file.waitForExistence(timeout: 15)
         if !exists { print(app.debugDescription) }
         XCTAssertTrue(exists)
