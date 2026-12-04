@@ -1,5 +1,6 @@
 import UIKit
 import RoomPlan
+import ARKit
 
 final class RoomPlanScanViewController: UIViewController, RoomCaptureViewDelegate, RoomCaptureSessionDelegate {
     private var roomCaptureView: RoomCaptureView?
@@ -9,6 +10,12 @@ final class RoomPlanScanViewController: UIViewController, RoomCaptureViewDelegat
     private var isProcessing = false
     private var isCancelled = false
     private var previousIdleTimerDisabled = false
+    private var meshTriangles: [[SIMD3<Float>]] = []
+    private var meshStatusTimer: Timer?
+    private var meshWasLimited = false
+    private var gravityAligned = true
+    private var trackingWasNormal = true
+    private var planeDetectionWasEnabled = false
 
     // Retained for the older point-cloud callback; the home-screen flow uses a result page.
     var onFinished: ((CapturedRoom?) -> Void)?
@@ -24,13 +31,23 @@ final class RoomPlanScanViewController: UIViewController, RoomCaptureViewDelegat
             doneButton.isEnabled = false
             return
         }
-        let captureView = RoomCaptureView(frame: view.bounds)
+        // RoomCaptureView preserves the supplied session's reconstruction settings.
+        // Both room surfaces and the supplemental column section share world coordinates.
+        let arSession = ARSession()
+        let configuration = ARWorldTrackingConfiguration()
+        configuration.worldAlignment = .gravity
+        configuration.planeDetection = []
+        if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
+            configuration.sceneReconstruction = .mesh
+        }
+        arSession.run(configuration)
+        let captureView = RoomCaptureView(frame: view.bounds, arSession: arSession)
         captureView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         captureView.delegate = self
         captureView.captureSession.delegate = self
         view.addSubview(captureView)
         roomCaptureView = captureView
-        statusLabel.text = "慢慢移動，掃過牆面、門、窗與牆角。\n掃描完成後可查看 3D 模型與平面圖。"
+        statusLabel.text = "掃過牆面、門窗與柱面，包含柱面高處。\n完成後會自動辨識靠牆柱、角柱與獨立柱。"
         setupOverlayUI()
     }
 
@@ -41,6 +58,11 @@ final class RoomPlanScanViewController: UIViewController, RoomCaptureViewDelegat
         UIApplication.shared.isIdleTimerDisabled = true
         roomCaptureView.captureSession.run(configuration: RoomCaptureSession.Configuration())
         isRunning = true
+        meshStatusTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self, self.isRunning else { return }
+            let count = self.roomCaptureView?.captureSession.arSession.currentFrame?.anchors.filter { $0 is ARMeshAnchor }.count ?? 0
+            self.statusLabel.text = "掃過牆角與柱面高處，獨立柱需繞柱補掃。\n網格 \(count) 區塊 · 完成後自動辨識柱子"
+        }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -89,6 +111,20 @@ final class RoomPlanScanViewController: UIViewController, RoomCaptureViewDelegat
         isProcessing = true
         doneButton.isEnabled = false
         statusLabel.text = "正在整理房間結構，請稍候…"
+        if let anchors = roomCaptureView?.captureSession.arSession.currentFrame?.anchors {
+            // Copy Metal-backed geometry before RoomPlan disposes its capture session.
+            let snapshot = ColumnMeshSection.snapshotWithStatus(anchors: anchors.compactMap { $0 as? ARMeshAnchor })
+            meshTriangles = snapshot.triangles
+            meshWasLimited = snapshot.wasTruncated || snapshot.skippedAnchorCount > 0
+        }
+        if let session = roomCaptureView?.captureSession.arSession {
+            if let configuration = session.configuration as? ARWorldTrackingConfiguration {
+                gravityAligned = configuration.worldAlignment == .gravity || configuration.worldAlignment == .gravityAndHeading
+                planeDetectionWasEnabled = !configuration.planeDetection.isEmpty
+            } else { gravityAligned = false }
+            if let frame = session.currentFrame, case .normal = frame.camera.trackingState { trackingWasNormal = true }
+            else { trackingWasNormal = false }
+        }
         stopSession()
     }
 
@@ -99,6 +135,9 @@ final class RoomPlanScanViewController: UIViewController, RoomCaptureViewDelegat
     }
 
     private func stopSession() {
+        meshStatusTimer?.invalidate()
+        meshStatusTimer = nil
+        roomCaptureView?.captureSession.arSession.pause()
         guard isRunning else { return }
         isRunning = false
         roomCaptureView?.captureSession.stop()
@@ -123,6 +162,9 @@ final class RoomPlanScanViewController: UIViewController, RoomCaptureViewDelegat
     func captureView(didPresent processedResult: CapturedRoom, error: Error?) {
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.isCancelled else { return }
+            self.meshStatusTimer?.invalidate()
+            self.meshStatusTimer = nil
+            self.roomCaptureView?.captureSession.arSession.pause()
             self.isRunning = false
             if let error {
                 self.showScanError(error.localizedDescription)
@@ -137,8 +179,40 @@ final class RoomPlanScanViewController: UIViewController, RoomCaptureViewDelegat
                 RoomPlanManager.shared.setCapturedRoom(processedResult)
                 self.dismiss(animated: true) { onFinished(processedResult) }
             } else {
-                // Replace the scanner so navigating back cannot restart an old ARSession.
-                self.navigationController?.setViewControllers([RoomPlanResultViewController(room: processedResult)], animated: true)
+                let document = FloorPlanDocument(room: processedResult)
+                let sectionY = document.suggestedColumnSectionY
+                let triangles = self.meshTriangles
+                let meshWasLimited = self.meshWasLimited
+                let gravityAligned = self.gravityAligned, trackingWasNormal = self.trackingWasNormal
+                let planeDetectionWasEnabled = self.planeDetectionWasEnabled
+                self.meshTriangles = []
+                let wallTops = document.elements.filter { $0.kind == .wall }
+                    .map { Double($0.transform.columns.3.y + $0.height / 2) }.sorted()
+                let upperY = (wallTops.isEmpty ? sectionY + 1.5 : wallTops[wallTops.count / 2] - 0.25)
+                self.statusLabel.text = "正在辨識柱子並量測牆面傾角…"
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let points = ColumnMeshSection.sample(triangles: triangles, sectionY: sectionY)
+                    var payload = ColumnScanPayload(sectionY: sectionY, sectionPoints: points)
+                    if upperY > sectionY + 0.5 {
+                        payload.upperSectionY = upperY
+                        payload.upperSectionPoints = ColumnMeshSection.sample(triangles: triangles, sectionY: upperY)
+                    }
+                    if meshWasLimited || points.count >= ColumnScanPayload.maximumSectionPoints {
+                        payload.samplingNote = "網格資料較大或部分無法讀取，斷面已限制取樣；缺面時請補掃或手動輸入。"
+                    }
+                    payload = AutomaticColumnDetector.detect(document: document, payload: payload)
+                    let inclination = WallInclinationAnalyzer.analyze(document: document, triangles: triangles,
+                        gravityAligned: gravityAligned, trackingWasNormal: trackingWasNormal,
+                        planeDetectionWasEnabled: planeDetectionWasEnabled, samplingWasLimited: meshWasLimited,
+                        occlusions: processedResult.objects.compactMap { InclinationOcclusion(transform: $0.transform, dimensions: $0.dimensions) })
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, !self.isCancelled else { return }
+                        // Replace the scanner so navigating back cannot restart an old ARSession.
+                        self.navigationController?.setViewControllers([
+                            RoomPlanResultViewController(room: processedResult, document: document, columnPayload: payload, inclinationReport: inclination)
+                        ], animated: true)
+                    }
+                }
             }
         }
     }

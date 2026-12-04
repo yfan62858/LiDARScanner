@@ -6,7 +6,7 @@
 ![Status](https://img.shields.io/badge/status-preview-orange)
 ![Platform](https://img.shields.io/badge/platform-iOS%2018%2B-lightgrey)
 
-> 目前為開發預覽版。掃描完成後請先匯出檔案再離開結果頁；目前尚無專案自動儲存與重新開啟功能。
+> 目前為開發預覽版。掃描完成後請先匯出檔案再離開結果頁，可從首頁「開啟舊檔」查看已存結果；目前尚無專案自動儲存與專案列表。
 
 ## 版本資訊
 
@@ -27,10 +27,11 @@
 | 功能 | RoomPlan 房間掃描 | Point Cloud 點雲掃描 |
 | --- | --- | --- |
 | 掃描結果 | 帶有構件分類的房間結構 | 彩色點雲與 ARKit 表面網格（Mesh） |
-| 檢視方式 | 3D 模型、2D 平面圖、構件清單 | 點雲、Mesh、疊合、2D／3D 視角 |
-| 尺寸資訊 | 牆長、門窗寬度、構件高度 | 點選／拖曳量測，自由／水平／垂直距離 |
+| 檢視方式 | 3D 模型、2D 平面圖、前後左右四向立面圖、構件清單 | 點雲、Mesh、疊合、2D／3D 視角 |
+| 尺寸資訊 | 牆長、牆高、門窗寬度與高度、相對全室最低牆底的底高／頂高 | 點選／拖曳量測，自由／水平／垂直距離 |
 | 操作 | 完成、重掃、縮放平面圖、選取構件 | 自動／手動收點、暫停／繼續、掃描品質檢查 |
-| 匯出 | USDZ、JSON、PDF、PNG、ZIP | 彩色點雲 PLY、Mesh PLY、Metadata ZIP |
+| 匯出 | 完整 ZIP、3D 結構模型 DXF、2D 平面圖 DXF | 彩色點雲 PLY、Mesh PLY、Metadata ZIP |
+| 開啟舊檔 | ZIP／JSON 還原模型、平面圖、構件清單；DXF 圖形檢視 | ZIP 還原點雲與 Mesh；支援 PLY 與舊版 SCAN／JSON |
 
 RoomPlan 平面圖會為牆、門、窗、開口加入編號：
 
@@ -39,7 +40,17 @@ RoomPlan 平面圖會為牆、門、窗、開口加入編號：
 - `F1`、`F2`…：窗。
 - `O1`、`O2`…：開口。
 
-構件位置與尺寸來自 RoomPlan；平面圖使用構件變換矩陣，將端點投影到 XZ 水平面。PDF 與 PNG 使用同一套繪圖程式，PDF 另外提供分頁的構件尺寸表。
+構件位置與尺寸來自 RoomPlan；平面圖使用構件變換矩陣，將端點投影到 XZ 水平面。ZIP 內的 PDF 與 PNG 使用同一套繪圖程式，PDF 另外提供分頁的構件尺寸表。
+
+RoomPlan 掃描完成後會 **自動辨識靠牆柱、角柱及獨立方柱**，在平面圖標示 C 編號；「柱位與柱距」可檢查、修正或刪除結果。靠牆／角柱以相連短牆、室內凸出及高度辨識，保留可見面與外露範圍；完整柱心與牆內尺寸未知時不當成實測。獨立柱比對同次 Mesh 高低斷面。完整 ZIP 保存 V2 柱資料、來源／確認狀態及 CSV；DXF、PDF、PNG 納入柱輪廓，仍支援舊檔。詳細操作與限制請見 [方柱功能說明](docs/COLUMNS.md)。
+
+結果頁上方的 **傾角** 會顯示每面牆偏離重力垂直的角度、對主要觀測地坪的夾角、地坪坡度，以及有效跨度內的水平偏移。RoomPlan 用於定位牆面與排除門窗、已辨識家具；角度由同次 ARKit Mesh 經 RANSAC 與平面擬合取得。資料不足顯示「未量測」，舊檔沒有傾角記錄時需重新掃描。支援 PDF／CSV 報告及 ZIP 保存重開；結果尚未做實機精度校正。操作、演算法與限制請見 [牆面傾角說明](docs/WALL_INCLINATION.md)。
+
+結果頁的 **立面圖** 固定提供 **前、後、左、右** 四個方向，以平面圖上方為前、下方為後，左／右依平面圖；視角為從室內看向該方向，並非地理方位。同方向的多段牆合併顯示，斜牆按方向投影，可出現在相鄰的兩張圖中。支援縮放與點選門窗查看寬、高、底高／頂高；圖面寬度為投影跨度，斜牆原始長度可由構件清單查看。
+
+四張立面圖共用全室最低牆底為 0 m 的高度基準，未經完成地坪校正。牆面朝向由掃描輪廓推定，未封閉的輪廓以房間中心輔助判定，請依現場核對。
+
+立面圖由現有 RoomPlan 資料計算，舊 ZIP／JSON 重新開啟後也可使用。此版立面圖提供 App 內檢視；匯出選單仍為 ZIP、3D 結構模型 DXF、2D 平面圖 DXF，後者維持水平平面圖。
 
 ## 開始使用
 
@@ -48,6 +59,7 @@ RoomPlan 平面圖會為牆、門、窗、開口加入編號：
 3. 慢慢移動裝置，掃過牆面、門窗與牆角；點雲模式可使用「＋」手動補點。
 4. 按「完成掃描」，進入結果頁檢視模型或平面圖。
 5. 點選「匯出／輸出模型」，透過系統分享選單儲存到「檔案」或傳送。
+6. 日後在首頁點 **開啟舊檔**，選擇儲存的 ZIP、DXF 或既有掃描檔；查看舊檔不會啟動相機。
 
 兩種模式各自執行掃描，切換模式需返回首頁。此版本未提供一次掃描同時取得 RoomPlan 結構與完整彩色點雲的整合流程。
 
@@ -55,16 +67,26 @@ RoomPlan 平面圖會為牆、門、窗、開口加入編號：
 
 ### RoomPlan
 
-「全部打包 ZIP」包含以下檔案；也能個別分享：
+匯出選單只提供三個選項：**全部打包 ZIP**、**3D 結構模型.dxf**、**2D 平面圖.dxf**。
+
+「全部打包 ZIP」包含以下完整資料，其中兩份 DXF 也能單獨分享；USDZ、JSON、PDF、PNG 由 ZIP 一併提供：
 
 | 檔名 | 用途 |
 | --- | --- |
 | `room.usdz` | RoomPlan 原生 Mesh 3D 模型 |
+| `3D 結構模型.dxf` | AutoCAD 可讀的 3D 結構面片，包含門窗洞口及構件分層 |
+| `2D 平面圖.dxf` | AutoCAD 可編輯的 2D 向量平面圖，圖上標示構件編號，旁附長寬與高度尺寸表 |
 | `room.json` | 原始 `CapturedRoom` 結構資料 |
 | `floorplan.pdf` | 有編號、尺寸與構件尺寸表的平面圖 |
 | `floorplan.png` | 有編號與尺寸的 `2200 × 1640` 圖片 |
+| `wall_inclination.json` | 有傾角記錄時附上：量測平面、有效跨度、品質及來源旗標，重開 ZIP 時還原 |
+| `wall_inclination.csv`／`wall_inclination.pdf` | 有傾角記錄時附上：逐牆角度與量測品質報告；也可從「傾角」頁分享 |
 
 RoomPlan 匯出可獨立使用，不需要先掃描點雲或 ARKit Mesh。
+
+**要在 AutoCAD 使用，請選擇「3D 結構模型.dxf」或「2D 平面圖.dxf」。** 兩者以毫米為單位、採 DXF 2007 格式；牆、門、窗、開口、標示分別放在 `WALLS`、`DOORS`、`WINDOWS`、`OPENINGS`、`LABELS` 圖層。桌面版 AutoCAD 開啟後可再另存成 DWG，目前 App 不直接輸出 DWG。
+
+3D DXF 是結構面片，未包含家具、牆厚或封閉實體；2D DXF 的尺寸是可編輯文字，未建立關聯式 DIMENSION 物件。詳細座標、洞口處理、使用步驟與限制請見 [AutoCAD 匯出說明](docs/AUTOCAD_EXPORT.md)。
 
 ### Point Cloud
 
@@ -74,7 +96,18 @@ RoomPlan 匯出可獨立使用，不需要先掃描點雲或 ARKit Mesh。
 - `mesh.ply`：轉換到 ARKit 世界座標的三角網格。
 - `metadata.json`：裝置、版本、掃描時間、幾何統計與品質資訊。
 
-此模式目前要求同時有點雲與可用的 Mesh 才能輸出完整資料包。既有「開啟舊檔」支援 Binary Little Endian PLY，以及符合本專案結構的舊版 `.scan`／JSON 點雲；尚不支援將 ZIP 或 RoomPlan JSON 還原成可繼續編輯的專案。
+此模式目前要求同時有點雲與可用的 Mesh 才能輸出完整資料包。首頁「開啟舊檔」可直接讀取 ZIP 中的點雲、RGB 與 Mesh，並切換點雲／Mesh／疊合檢視；也能開啟 Binary Little Endian PLY 及舊版 `.scan`／JSON。舊檔以結果檢視為主，未接續原本的 AR 掃描 Session。
+
+## 開啟已儲存的檔案
+
+首頁提供統一的 **開啟舊檔**，已從點雲掃描頁移除原有入口。
+
+- **RoomPlan 完整 ZIP／原始 JSON**：還原 3D 檢視、2D 平面圖、四向立面圖、構件編號與尺寸，可再次匯出；ZIP 內的 USDZ 優先用於 3D 顯示，無法使用時顯示結構面片。
+- **3D／2D DXF**：讀取本 App 匯出的線段、面片、圖層與文字，保持毫米比例；單獨 DXF 不含完整的 RoomPlan 構件資料。
+- **點雲 ZIP／PLY／舊版 SCAN、JSON**：保留點位與顏色，ZIP 會一併讀取 Mesh 三角形。
+- **USDZ**：單獨查看 3D 模型。
+
+**要完整還原 RoomPlan 結果，請保存並開啟 ZIP。** 讀取時使用私有暫存副本，原檔保持完整；退出檢視後清理該副本。詳細支援範圍與限制請見 [開啟舊檔說明](docs/OPEN_SAVED_FILES.md)。
 
 ## 在 Mac 編譯與執行
 
@@ -116,8 +149,8 @@ Windows 可以用 GitHub 網頁閱讀、編輯程式，或使用 GitHub Desktop 
 
 ## 測試與模擬器預覽
 
-- `LiDARScannerTests`：端點投影、無效幾何排除、門窗選取、PDF／PNG 匯出與尺寸表分頁，共 6 項測試。
-- `LiDARScannerUITests`：模式首頁、3D／2D／構件清單切換、旋轉與 PDF 分享，共 3 項功能測試；另保留 Xcode 的啟動測試。
+- `LiDARScannerTests`：端點投影、PDF／PNG、DXF 幾何與分層、四向立面投影／多段牆合併／門窗高度及選取、3D 材質實際渲染；另含方柱擬合／缺面拒絕／旋轉輪廓距離、Mesh 切片、柱資料保存及匯出後讀回的尺寸／位置／RGB／Mesh、舊格式、損壞檔案與 ZIP 路徑檢查。
+- `LiDARScannerUITests`：首頁、平面／立面／構件切換與旋轉、方柱手動新增／擬合／確認／修改／刪除、無效尺寸拒絕與柱距展示、三項匯出選單、DXF 分享、系統選檔器實際選取、ZIP／DXF 重新開啟與錯誤提示；另保留 Xcode 的啟動測試。
 
 在 Xcode 選擇可用模擬器後，使用 **Product → Test**。記憶體較小的 Mac 可關閉平行測試，使用單台模擬器依序執行。
 
@@ -127,7 +160,7 @@ Debug 版本可在 scheme 的 **Arguments Passed On Launch** 加入：
 --roomplan-preview
 ```
 
-此參數以固定的範例幾何直接開啟結果頁，供版面與平面圖輸出測試使用。預覽僅提供 PDF／PNG 匯出，沒有真實掃描資料的 USDZ／RoomPlan JSON；不會冒充實際的 RoomPlan 結果。
+此參數以固定的範例幾何直接開啟結果頁，供版面與輸出測試使用。預覽提供兩份 DXF 匯出；因沒有真實的 `CapturedRoom`，完整 ZIP 選項會停用，不會冒充實際的 RoomPlan 結果。PDF／PNG 產生流程仍由單元測試驗證。重新開啟測試另外使用 `--saved-file-fixture`，詳見開啟舊檔說明。
 
 功能測試使用模擬器與固定資料；實際辨識、USDZ 內容、長時間掃描、兩種模式的相機切換及量測誤差仍需在 LiDAR 實機驗證。
 
@@ -136,10 +169,10 @@ Debug 版本可在 scheme 的 **Arguments Passed On Launch** 加入：
 - 以單一房間與直線構件為主；曲面在平面圖以直線近似，並顯示提示。
 - 平面圖線條粗細用於區分類別，不代表量測到的牆厚；門的開啟方向未標示。
 - 尚無牆、門窗位置與尺寸的手動編輯，也沒有多房間／多樓層合併。
-- 尚無專案列表、自動儲存與重新開啟功能，離開結果頁前請先匯出。
+- 尚無專案列表與自動儲存，離開結果頁前請先匯出；已儲存檔案可從首頁重新開啟檢視，尚未支援接續原本的掃描 Session。
 - 尺寸與 QA 指標為掃描估計及操作提示，沒有經過精度校正或與 Polycam 的對照測試。
 
-後續優先方向為專案保存、平面圖修正與註記，以及 DXF／SVG 匯出。這些為規劃項目，尚未實作。
+後續優先方向為專案保存、平面圖修正與註記，以及 SVG 匯出。這些為規劃項目，尚未實作。
 
 ## 程式架構
 
@@ -151,6 +184,14 @@ Debug 版本可在 scheme 的 **Arguments Passed On Launch** 加入：
 | `FloorPlanDocument.swift` | 構件資料、編號與公尺座標投影 |
 | `FloorPlanRenderer.swift` | 畫面／PDF／PNG 共用繪圖與構件選取 |
 | `RoomPlanExportManager.swift` | RoomPlan 模型、資料、平面圖與 ZIP 輸出 |
+| `RoomPlanCADExporter.swift` | 毫米制 3D／2D DXF、構件分層、門窗洞口與座標轉換 |
+| `RoomPlanWallGeometry.swift` | 立面與 CAD 共用的門窗父牆／共平面關係 |
+| `WallElevationDocument.swift` | 前後左右四向投影、牆面合併、門窗位置與統一高度基準 |
+| `WallElevationRenderer.swift`、`WallElevationView.swift` | 立面繪圖、尺寸、點選、縮放與四方向切換 |
+| `ScanFileImporter.swift` | 首頁檔案讀取、ZIP 辨識、暫存副本與生命週期 |
+| `ScanGeometryReader.swift` | 點雲／Mesh PLY 與舊版 JSON 驗證及讀取 |
+| `SavedCADDocument.swift` | 本 App DXF 的線段、面片、文字及毫米轉換 |
+| `SavedScanViewController.swift` | 已存點雲、Mesh、CAD 與 USDZ 的獨立檢視 |
 | `ViewController.swift` | 點雲掃描、檢視、量測與輸出協調 |
 | `LiDARScanner.swift` | 深度與相機顏色轉換為世界座標點雲 |
 | `MeshDataManager.swift` | Mesh 保存、幾何檢查與 PLY 輸出 |

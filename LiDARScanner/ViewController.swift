@@ -14,7 +14,7 @@ class ViewController: UIViewController, ARSCNViewDelegate, ARSessionDelegate {
     let infoLabel = UILabel()
     let autoScanSwitch = UISwitch(); let autoScanLabel = UILabel()
     let finishButton = UIButton(type: .system); let captureButton = UIButton(type: .system)
-    let shareButton = UIButton(type: .system); let openButton = UIButton(type: .system)
+    let shareButton = UIButton(type: .system)
     let roomPlanButton = UIButton(type: .system)
     let areaBadgeLabel = UILabel()
     let scanPauseButton = UIButton(type: .system)
@@ -982,8 +982,7 @@ class ViewController: UIViewController, ARSCNViewDelegate, ARSessionDelegate {
         autoScanLabel.text = "自動"; autoScanLabel.textColor = .white; autoScanLabel.font = .systemFont(ofSize: 16)
         captureButton.addTarget(self, action: #selector(handleManualCapture), for: .touchUpInside)
         
-        [openButton, shareButton, roomPlanButton].forEach { $0.backgroundColor = .darkGray; $0.setTitleColor(.white, for: .normal); $0.layer.cornerRadius = 22 }
-        openButton.setTitle("📂 開啟舊檔", for: .normal); openButton.addTarget(self, action: #selector(handleOpen), for: .touchUpInside)
+        [shareButton, roomPlanButton].forEach { $0.backgroundColor = .darkGray; $0.setTitleColor(.white, for: .normal); $0.layer.cornerRadius = 22 }
         shareButton.setTitle("📤 輸出模型", for: .normal); shareButton.addTarget(self, action: #selector(handleShare), for: .touchUpInside)
         roomPlanButton.setTitle("🏠 RoomPlan", for: .normal); roomPlanButton.addTarget(self, action: #selector(handleRoomPlanScan), for: .touchUpInside)
 
@@ -1003,7 +1002,7 @@ class ViewController: UIViewController, ARSCNViewDelegate, ARSessionDelegate {
         }
         
         // 2. 將所有元件加入 View 並開啟 Auto Layout
-        let allViews: [UIView] = [infoLabel, areaBadgeLabel, captureButton, finishButton, scanPauseButton, autoScanSwitch, autoScanLabel, openButton, shareButton, roomPlanButton, measurementAxisControl, toolsStackView]
+        let allViews: [UIView] = [infoLabel, areaBadgeLabel, captureButton, finishButton, scanPauseButton, autoScanSwitch, autoScanLabel, shareButton, roomPlanButton, measurementAxisControl, toolsStackView]
         allViews.forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false // 🔥 這是開啟 Auto Layout 的關鍵
             view.addSubview($0)
@@ -1022,7 +1021,6 @@ class ViewController: UIViewController, ARSCNViewDelegate, ARSessionDelegate {
         let axisWidth = measurementAxisControl.widthAnchor.constraint(equalToConstant: 250)
         let toolsWidth = toolsStackView.widthAnchor.constraint(equalToConstant: 105)
         let shareWidth = shareButton.widthAnchor.constraint(equalToConstant: 120)
-        let openWidth = openButton.widthAnchor.constraint(equalToConstant: 120)
         let roomPlanWidth = roomPlanButton.widthAnchor.constraint(equalToConstant: 120)
 
         captureButtonWidthConstraint = captureWidth
@@ -1033,7 +1031,7 @@ class ViewController: UIViewController, ARSCNViewDelegate, ARSessionDelegate {
         scanPauseButtonHeightConstraint = pauseHeight
         measurementAxisWidthConstraint = axisWidth
         toolsStackWidthConstraint = toolsWidth
-        secondaryButtonWidthConstraints = [shareWidth, openWidth, roomPlanWidth]
+        secondaryButtonWidthConstraints = [shareWidth, roomPlanWidth]
 
         commonLayoutConstraints = [
             areaBadgeLabel.topAnchor.constraint(equalTo: safeArea.topAnchor, constant: 10),
@@ -1062,8 +1060,6 @@ class ViewController: UIViewController, ARSCNViewDelegate, ARSessionDelegate {
 
             shareWidth,
             shareButton.heightAnchor.constraint(equalToConstant: 45),
-            openWidth,
-            openButton.heightAnchor.constraint(equalToConstant: 45),
             roomPlanWidth,
             roomPlanButton.heightAnchor.constraint(equalToConstant: 45)
         ]
@@ -1077,13 +1073,11 @@ class ViewController: UIViewController, ARSCNViewDelegate, ARSessionDelegate {
             measurementAxisControl.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -86),
             axisWidth,
 
-            // 底部左側：分享與開啟舊檔 (垂直排列)
+            // 底部左側：分享
             shareButton.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor, constant: 20),
             shareButton.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -20),
-            openButton.leadingAnchor.constraint(equalTo: shareButton.leadingAnchor),
-            openButton.bottomAnchor.constraint(equalTo: shareButton.topAnchor, constant: -10),
             roomPlanButton.leadingAnchor.constraint(equalTo: shareButton.leadingAnchor),
-            roomPlanButton.bottomAnchor.constraint(equalTo: openButton.topAnchor, constant: -10),
+            roomPlanButton.bottomAnchor.constraint(equalTo: shareButton.topAnchor, constant: -10),
 
             // 底部右側：完成/重來按鈕
             finishButton.trailingAnchor.constraint(equalTo: scanPauseButton.leadingAnchor, constant: -12),
@@ -1119,9 +1113,6 @@ class ViewController: UIViewController, ARSCNViewDelegate, ARSessionDelegate {
             finishButton.centerYAnchor.constraint(equalTo: scanPauseButton.centerYAnchor),
             scanPauseButton.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -20),
 
-            openButton.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor, constant: 20),
-            openButton.bottomAnchor.constraint(equalTo: scanPauseButton.topAnchor, constant: -18),
-
             autoScanSwitch.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor, constant: -20),
             autoScanSwitch.bottomAnchor.constraint(equalTo: scanPauseButton.topAnchor, constant: -18),
             autoScanLabel.trailingAnchor.constraint(equalTo: autoScanSwitch.leadingAnchor, constant: -10),
@@ -1131,10 +1122,8 @@ class ViewController: UIViewController, ARSCNViewDelegate, ARSessionDelegate {
         compactReviewLayoutConstraints = [
             shareButton.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor, constant: 20),
             shareButton.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -20),
-            openButton.leadingAnchor.constraint(equalTo: shareButton.leadingAnchor),
-            openButton.bottomAnchor.constraint(equalTo: shareButton.topAnchor, constant: -10),
             roomPlanButton.leadingAnchor.constraint(equalTo: shareButton.leadingAnchor),
-            roomPlanButton.bottomAnchor.constraint(equalTo: openButton.topAnchor, constant: -10),
+            roomPlanButton.bottomAnchor.constraint(equalTo: shareButton.topAnchor, constant: -10),
 
             finishButton.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor, constant: -20),
             finishButton.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -20),
@@ -1204,7 +1193,7 @@ class ViewController: UIViewController, ARSCNViewDelegate, ARSessionDelegate {
         scanPauseButton.layer.cornerRadius = (scanPauseButtonHeightConstraint?.constant ?? 64) / 2
 
         let commandFontSize: CGFloat = compact ? 16 : 17
-        [openButton, shareButton, roomPlanButton, finishButton].forEach {
+        [shareButton, roomPlanButton, finishButton].forEach {
             $0.titleLabel?.font = .systemFont(ofSize: commandFontSize, weight: .semibold)
         }
     }
@@ -1263,7 +1252,7 @@ class ViewController: UIViewController, ARSCNViewDelegate, ARSessionDelegate {
         captureButton.isHidden = !isScanning; autoScanSwitch.isHidden = !isScanning; autoScanLabel.isHidden = !isScanning
         areaBadgeLabel.isHidden = !isScanning; scanPauseButton.isHidden = !isScanning
         measurementAxisControl.isHidden = isScanning
-        toolsStackView.isHidden = isScanning; shareButton.isHidden = isScanning; roomPlanButton.isHidden = true; openButton.isHidden = false
+        toolsStackView.isHidden = isScanning; shareButton.isHidden = isScanning; roomPlanButton.isHidden = true
         finishButton.setTitle(isScanning ? "👀 完成" : "🔄 重來", for: .normal); finishButton.backgroundColor = isScanning ? .systemGreen : .gray
         finishButton.removeTarget(nil, action: nil, for: .allEvents); finishButton.addTarget(self, action: isScanning ? #selector(handleFinish) : #selector(handleRestart), for: .touchUpInside)
         updateAdaptiveLayout()
@@ -1685,42 +1674,6 @@ class ViewController: UIViewController, ARSCNViewDelegate, ARSessionDelegate {
                     self.present(vc, animated: true)
                 } else {
                     self.updateInfo("❌ 打包失敗，請重試")
-                }
-            }
-        }
-    }
-}
-
-// MARK: - 7. 檔案讀取 (解決卡頓核心)
-extension ViewController: UIDocumentPickerDelegate {
-    @objc func handleOpen() { let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .json], asCopy: true); picker.delegate = self; present(picker, animated: true) }
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first else { return }
-        updateInfo("⏳ 正在開啟檔案，請稍候...")
-        
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self = self else { return }
-            let access = url.startAccessingSecurityScopedResource()
-            
-            // ✨ 重點：根據副檔名選擇讀取方式
-            let loadedData: (points: [SCNVector3], colors: [SCNVector3])?
-            
-            if url.pathExtension.lowercased() == "ply" {
-                loadedData = ScanDataManager.shared.loadPLY(from: url)
-            } else {
-                loadedData = ScanDataManager.shared.loadScan(from: url)
-            }
-            
-            if access { url.stopAccessingSecurityScopedResource() }
-            
-            DispatchQueue.main.async {
-                if let data = loadedData {
-                    self.scanner.globalPoints = data.points
-                    self.scanner.globalColors = data.colors
-                    self.handleFinish() // 重新觸發渲染
-                    self.updateInfo("✅ 成功載入 (\(data.points.count) 點)")
-                } else {
-                    self.updateInfo("❌ 讀取失敗：檔案格式不符或損壞")
                 }
             }
         }

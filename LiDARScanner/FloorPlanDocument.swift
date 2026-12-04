@@ -40,10 +40,13 @@ struct FloorPlanDocument {
         let length: Float
         let height: Float
         let transform: simd_float4x4
+        let parentIdentifier: UUID?
+        let polygonCorners: [SIMD3<Float>]
         let start: CGPoint
         let end: CGPoint
 
-        init?(id: UUID, kind: Kind, index: Int, length: Float, height: Float, transform: simd_float4x4) {
+        init?(id: UUID, kind: Kind, index: Int, length: Float, height: Float, transform: simd_float4x4,
+              parentIdentifier: UUID? = nil, polygonCorners: [SIMD3<Float>] = []) {
             guard length.isFinite, height.isFinite, length > 0.02, height > 0 else { return nil }
             // Transform both endpoints, rather than deriving an Euler angle. This also
             // handles rotated and non-axis-aligned walls without changing their length.
@@ -59,6 +62,8 @@ struct FloorPlanDocument {
             self.length = length
             self.height = height
             self.transform = transform
+            self.parentIdentifier = parentIdentifier
+            self.polygonCorners = polygonCorners
             self.start = start
             self.end = end
         }
@@ -70,9 +75,13 @@ struct FloorPlanDocument {
 
     let elements: [Element]
     let hasCurvedSurfaces: Bool
+    var columns: [RoomColumn] = []
+    /// Editor-only viewport expansion for observed mesh outside RoomPlan walls.
+    var additionalBounds: CGRect?
 
-    init(elements: [Element]) {
+    init(elements: [Element], columns: [RoomColumn] = []) {
         self.elements = elements
+        self.columns = columns
         hasCurvedSurfaces = false
     }
 
@@ -87,30 +96,45 @@ struct FloorPlanDocument {
                 .enumerated().compactMap { index, surface in
                     Element(id: surface.identifier, kind: kind, index: index + 1,
                             length: surface.dimensions.x, height: surface.dimensions.y,
-                            transform: surface.transform)
+                            transform: surface.transform, parentIdentifier: surface.parentIdentifier,
+                            polygonCorners: surface.polygonCorners)
                 }
         }
     }
 
     var bounds: CGRect {
-        guard let first = elements.first else { return CGRect(x: -1, y: -1, width: 2, height: 2) }
-        var minX = first.start.x, maxX = first.start.x
-        var minY = first.start.y, maxY = first.start.y
-        for element in elements {
-            for point in [element.start, element.end] {
-                minX = min(minX, point.x); maxX = max(maxX, point.x)
-                minY = min(minY, point.y); maxY = max(maxY, point.y)
-            }
+        let points = elements.flatMap { [$0.start, $0.end] } + columns.flatMap { $0.corners.map(\.cgPoint) }
+        guard let first = points.first else { return CGRect(x: -1, y: -1, width: 2, height: 2) }
+        var minX = first.x, maxX = first.x
+        var minY = first.y, maxY = first.y
+        for point in points {
+            minX = min(minX, point.x); maxX = max(maxX, point.x)
+            minY = min(minY, point.y); maxY = max(maxY, point.y)
         }
         // A single straight wall still needs a usable, non-zero viewport.
-        return CGRect(x: minX - 0.25, y: minY - 0.25,
-                      width: maxX - minX + 0.5, height: maxY - minY + 0.5)
+        let result = CGRect(x: minX - 0.25, y: minY - 0.25,
+                            width: maxX - minX + 0.5, height: maxY - minY + 0.5)
+        return additionalBounds.map { result.union($0.insetBy(dx: -0.25, dy: -0.25)) } ?? result
     }
 
     var summary: String {
-        Kind.allCases.map { kind in
+        let surfaces = Kind.allCases.map { kind in
             "\(kind.title) \(elements.filter { $0.kind == kind }.count)"
         }.joined(separator: " · ")
+        return columns.isEmpty ? surfaces : surfaces + " · 柱 \(columns.count)"
+    }
+
+    /// A world-space slice one meter above the lowest observed wall point.
+    /// The wall boundary, including nonuniform outlines, is not a calibrated floor.
+    var suggestedColumnSectionY: Double {
+        let elevations = elements.filter { $0.kind == .wall }.flatMap { wall -> [Double] in
+            let corners = wall.polygonCorners.count >= 3 ? wall.polygonCorners : [
+                SIMD3(-wall.length / 2, -wall.height / 2, 0), SIMD3(wall.length / 2, -wall.height / 2, 0),
+                SIMD3(wall.length / 2, wall.height / 2, 0), SIMD3(-wall.length / 2, wall.height / 2, 0)
+            ]
+            return corners.map { Double((wall.transform * SIMD4($0.x, $0.y, $0.z, 1)).y) }.filter(\.isFinite)
+        }
+        return (elevations.min() ?? 0) + 1
     }
 
     var drawingNote: String {
