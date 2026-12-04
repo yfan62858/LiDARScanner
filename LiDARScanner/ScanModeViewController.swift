@@ -2,8 +2,12 @@ import UIKit
 import ARKit
 import AVFoundation
 import RoomPlan
+import UniformTypeIdentifiers
 
-final class ScanModeViewController: UIViewController {
+final class ScanModeViewController: UIViewController, UIDocumentPickerDelegate {
+    private var actionButtons: [UIButton] = []
+    private let fileStatus = UILabel()
+    private var isOpeningFile = false
     #if DEBUG
     private var didShowPreview = false
     #endif
@@ -33,12 +37,21 @@ final class ScanModeViewController: UIViewController {
         stack.setCustomSpacing(32, after: subtitle)
         stack.addArrangedSubview(modeButton(
             title: "RoomPlan 房間掃描", symbol: "house",
-            detail: "辨識牆、門與窗，建立 3D 房間模型與尺寸平面圖。\n匯出 USDZ、JSON、PDF 與 PNG。",
+            detail: "掃完自動辨識靠牆柱、角柱與獨立柱，查看圖面並校正尺寸。\n匯出完整 ZIP、柱尺寸表與 2D／3D DXF。",
             identifier: "mode.roomplan", action: #selector(openRoomPlan)))
         stack.addArrangedSubview(modeButton(
             title: "Point Cloud 點雲掃描", symbol: "cube.transparent",
             detail: "保留現場表面與梁柱細節，查看彩色點雲、Mesh 並量測距離。\n匯出 PLY 掃描資料包。",
             identifier: "mode.pointcloud", action: #selector(openPointCloud)))
+        let openSaved = modeButton(title: "開啟舊檔", symbol: "folder",
+                                   detail: "開啟已儲存的 ZIP、DXF、PLY、SCAN、JSON 或 USDZ。\n查看舊檔不需啟動相機。",
+                                   identifier: "home.openSaved", action: #selector(openSavedFile))
+        stack.addArrangedSubview(openSaved)
+        fileStatus.numberOfLines = 0
+        fileStatus.font = .preferredFont(forTextStyle: .subheadline)
+        fileStatus.accessibilityIdentifier = "home.fileStatus"
+        fileStatus.isHidden = true
+        stack.addArrangedSubview(fileStatus)
         let note = UILabel()
         note.text = "實際掃描需要具備 LiDAR 的 iPhone Pro 或 iPad Pro。掃描結果可透過系統分享儲存到「檔案」。"
         note.font = .preferredFont(forTextStyle: .footnote)
@@ -73,6 +86,21 @@ final class ScanModeViewController: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--wall-inclination-preview"), !didShowPreview, presentedViewController == nil {
+            didShowPreview = true
+            showFlow(RoomPlanResultViewController(document: WallInclinationPreview.document,
+                                                   inclinationReport: WallInclinationPreview.report))
+        }
+        if ProcessInfo.processInfo.arguments.contains("--automatic-columns-preview"), !didShowPreview, presentedViewController == nil {
+            didShowPreview = true
+            showFlow(RoomPlanResultViewController(document: AutomaticColumnPreview.document, columnPayload: AutomaticColumnPreview.payload))
+        }
+        if ProcessInfo.processInfo.arguments.contains("--columns-preview"), !didShowPreview, presentedViewController == nil {
+            didShowPreview = true
+            let controller = RoomPlanResultViewController(document: .preview, columnPayload: ColumnPreviewFixtures.payload)
+            controller.title = "柱位範例（非實測）"
+            showFlow(controller)
+        }
         if ProcessInfo.processInfo.arguments.contains("--roomplan-preview"), !didShowPreview, presentedViewController == nil {
             didShowPreview = true
             showFlow(RoomPlanResultViewController(document: .preview))
@@ -101,6 +129,7 @@ final class ScanModeViewController: UIViewController {
         button.contentHorizontalAlignment = .leading
         button.accessibilityIdentifier = identifier
         button.addTarget(self, action: action, for: .touchUpInside)
+        actionButtons.append(button)
         return button
     }
 
@@ -119,6 +148,59 @@ final class ScanModeViewController: UIViewController {
             return
         }
         requestCamera { [weak self] in self?.showFlow(ViewController()) }
+    }
+
+    @objc private func openSavedFile() {
+        guard !isOpeningFile else { return }
+        #if DEBUG
+        if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "--saved-file-fixture"),
+           index + 1 < ProcessInfo.processInfo.arguments.count {
+            do { loadSavedFile(try SavedScanPreviewFixtures.make(ProcessInfo.processInfo.arguments[index + 1])) }
+            catch { showMessage("無法建立測試檔", message: error.localizedDescription) }
+            return
+        }
+        #endif
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: true)
+        picker.delegate = self
+        picker.allowsMultipleSelection = false
+        picker.shouldShowFileExtensions = true
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--saved-file-picker-fixture") {
+            do { picker.directoryURL = try SavedScanPreviewFixtures.pickerFolder() }
+            catch { showMessage("無法建立測試檔", message: error.localizedDescription); return }
+        }
+        #endif
+        present(picker, animated: true)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first else { return }
+        controller.dismiss(animated: true) { [weak self] in self?.loadSavedFile(url) }
+    }
+
+    private func loadSavedFile(_ url: URL) {
+        isOpeningFile = true
+        actionButtons.forEach { $0.isEnabled = false }
+        fileStatus.isHidden = false
+        fileStatus.text = "正在讀取 \(url.lastPathComponent)…"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result { try ScanFileImporter.open(url) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.isOpeningFile = false
+                self.actionButtons.forEach { $0.isEnabled = true }
+                switch result {
+                case .success(let file):
+                    self.fileStatus.text = "已開啟 \(url.lastPathComponent)"
+                    if case .room(let room, _) = file.content {
+                        self.showFlow(RoomPlanResultViewController(room: room, document: FloorPlanDocument(room: room), sourceFile: file))
+                    } else { self.showFlow(SavedScanViewController(file: file)) }
+                case .failure(let error):
+                    self.fileStatus.text = "無法開啟 \(url.lastPathComponent)"
+                    self.showMessage("無法開啟檔案", message: error.localizedDescription)
+                }
+            }
+        }
     }
 
     private func requestCamera(then completion: @escaping () -> Void) {

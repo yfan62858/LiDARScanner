@@ -32,16 +32,9 @@ class ScanDataManager {
     }
 
     func loadScan(from url: URL) -> (points: [SCNVector3], colors: [SCNVector3])? {
-        do {
-            let data = try Data(contentsOf: url)
-            let decoded = try JSONDecoder().decode(PointCloudData.self, from: data)
-            let pts = decoded.points.map { SCNVector3($0[0], $0[1], $0[2]) }
-            let cls = decoded.colors.map { SCNVector3($0[0], $0[1], $0[2]) }
-            return (pts, cls)
-        } catch {
-            print("❌ JSON 讀取失敗: \(error)")
-            return nil
-        }
+        guard let data = try? Data(contentsOf: url),
+              let geometry = try? ScanGeometryReader.legacyJSON(data) else { return nil }
+        return (geometry.points, geometry.colors)
     }
 
     // MARK: - PLY Save
@@ -129,125 +122,9 @@ class ScanDataManager {
     }
 
     // MARK: - PLY Load
-    private struct PLYProperty {
-        let type: String
-        let name: String
-        let offset: Int
-        let size: Int
-    }
-
-    private func propertySize(_ type: String) -> Int? {
-        switch type.lowercased() {
-        case "char", "uchar", "int8", "uint8": return 1
-        case "short", "ushort", "int16", "uint16": return 2
-        case "int", "uint", "float", "int32", "uint32", "float32": return 4
-        case "double", "float64": return 8
-        default: return nil
-        }
-    }
-
-    /// 讀取 binary_little_endian PLY。
-    /// 支援新版 15 bytes/point，也支援舊版含 opacity/scale 的 23 bytes/point。
     func loadPLY(from url: URL) -> (points: [SCNVector3], colors: [SCNVector3])? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        let terminator = "end_header\n".data(using: .utf8)!
-        guard let range = data.range(of: terminator) else {
-            print("❌ PLY 讀取失敗: 找不到 end_header")
-            return nil
-        }
-
-        let headerData = data.subdata(in: 0..<range.upperBound)
-        guard let header = String(data: headerData, encoding: .utf8) else {
-            print("❌ PLY 讀取失敗: header 不是 UTF-8")
-            return nil
-        }
-
-        guard header.contains("format binary_little_endian") else {
-            print("❌ 目前只支援 binary_little_endian PLY")
-            return nil
-        }
-
-        let lines = header.components(separatedBy: .newlines)
-        var vertexCount = 0
-        var inVertexElement = false
-        var properties: [PLYProperty] = []
-        var runningOffset = 0
-
-        for line in lines {
-            let parts = line.split(separator: " ").map(String.init)
-            guard !parts.isEmpty else { continue }
-
-            if parts.count >= 3 && parts[0] == "element" {
-                inVertexElement = (parts[1] == "vertex")
-                if inVertexElement, let count = Int(parts[2]) {
-                    vertexCount = count
-                    runningOffset = 0
-                    properties.removeAll()
-                }
-                continue
-            }
-
-            if inVertexElement && parts.count >= 3 && parts[0] == "property" {
-                let type = parts[1]
-                let name = parts[2]
-                guard let size = propertySize(type) else {
-                    print("⚠️ 不支援的 PLY property type: \(type) \(name)")
-                    return nil
-                }
-                properties.append(PLYProperty(type: type, name: name, offset: runningOffset, size: size))
-                runningOffset += size
-            }
-        }
-
-        guard vertexCount > 0, runningOffset > 0 else {
-            print("❌ PLY 讀取失敗: vertexCount 或 stride 錯誤")
-            return nil
-        }
-
-        func offset(_ name: String) -> Int? {
-            properties.first(where: { $0.name == name })?.offset
-        }
-
-        guard let xOff = offset("x"), let yOff = offset("y"), let zOff = offset("z") else {
-            print("❌ PLY 缺少 x/y/z")
-            return nil
-        }
-
-        let rOff = offset("red") ?? offset("r")
-        let gOff = offset("green") ?? offset("g")
-        let bOff = offset("blue") ?? offset("b")
-
-        let bodyStart = range.upperBound
-        let bodyBytes = data.count - bodyStart
-        let availableCount = min(vertexCount, bodyBytes / runningOffset)
-        guard availableCount > 0 else { return nil }
-
-        var points = [SCNVector3](); points.reserveCapacity(availableCount)
-        var colors = [SCNVector3](); colors.reserveCapacity(availableCount)
-
-        data.withUnsafeBytes { (ptr: UnsafeRawBufferPointer) in
-            guard let base = ptr.baseAddress else { return }
-            let bodyBase = base.advanced(by: bodyStart)
-
-            for i in 0..<availableCount {
-                let row = i * runningOffset
-                let x = bodyBase.loadUnaligned(fromByteOffset: row + xOff, as: Float32.self)
-                let y = bodyBase.loadUnaligned(fromByteOffset: row + yOff, as: Float32.self)
-                let z = bodyBase.loadUnaligned(fromByteOffset: row + zOff, as: Float32.self)
-                points.append(SCNVector3(x, y, z))
-
-                if let rOff, let gOff, let bOff {
-                    let r = Float(bodyBase.load(fromByteOffset: row + rOff, as: UInt8.self)) / 255.0
-                    let g = Float(bodyBase.load(fromByteOffset: row + gOff, as: UInt8.self)) / 255.0
-                    let b = Float(bodyBase.load(fromByteOffset: row + bOff, as: UInt8.self)) / 255.0
-                    colors.append(SCNVector3(r, g, b))
-                } else {
-                    colors.append(SCNVector3(0.75, 0.75, 0.75))
-                }
-            }
-        }
-
-        print("🎯 PLY 讀取成功: \(points.count) 點，stride=\(runningOffset)，properties=\(properties.map { $0.name })")
-        return (points, colors)
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+              let geometry = try? ScanGeometryReader.ply(data) else { return nil }
+        return (geometry.points, geometry.colors)
     }
 }
