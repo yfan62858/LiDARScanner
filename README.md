@@ -44,7 +44,7 @@ RoomPlan 平面圖會為牆、門、窗、開口加入編號：
 
 RoomPlan 掃描完成後會 **自動辨識靠牆柱、角柱及獨立方柱**，在平面圖標示 C 編號；「柱位與柱距」可檢查、修正或刪除結果。靠牆／角柱以相連短牆、室內凸出及高度辨識，保留可見面與外露範圍；完整柱心與牆內尺寸未知時不當成實測。獨立柱比對同次 Mesh 高低斷面。完整 ZIP 保存 V2 柱資料、來源／確認狀態及 CSV；DXF、PDF、PNG 納入柱輪廓，仍支援舊檔。詳細操作與限制請見 [方柱功能說明](docs/COLUMNS.md)。
 
-結果頁上方的 **傾角** 會顯示每面牆偏離重力垂直的角度、對主要觀測地坪的夾角、地坪坡度，以及有效跨度內的水平偏移。RoomPlan 用於定位牆面與排除門窗、已辨識家具；角度由同次 ARKit Mesh 經 RANSAC 與平面擬合取得。資料不足顯示「未量測」，舊檔沒有傾角記錄時需重新掃描。支援 PDF／CSV 報告及 ZIP 保存重開；結果尚未做實機精度校正。操作、演算法與限制請見 [牆面傾角說明](docs/WALL_INCLINATION.md)。
+結果頁上方的 **傾角** 先以公分數與已觀測高度說明上緣偏移，搭配放大側視示意、垂直參考線及標亮牆面的平面圖方向箭頭，並保留偏垂角度、牆地夾角與主要地坪坡度。可快速換牆，量測品質與完整來源可展開查看。RoomPlan 用於定位牆面與排除門窗、已辨識家具；角度由同次 ARKit Mesh 經 RANSAC 與平面擬合取得。資料不足顯示「未量測」，舊檔沒有傾角記錄時需重新掃描。支援 PDF／CSV 報告及 ZIP 保存重開；示意圖非比例，結果尚未做實機精度校正。操作、演算法與限制請見 [牆面傾角說明](docs/WALL_INCLINATION.md)。
 
 結果頁的 **立面圖** 固定提供 **前、後、左、右** 四個方向，以平面圖上方為前、下方為後，左／右依平面圖；視角為從室內看向該方向，並非地理方位。同方向的多段牆合併顯示，斜牆按方向投影，可出現在相鄰的兩張圖中。支援縮放與點選門窗查看寬、高、底高／頂高；圖面寬度為投影跨度，斜牆原始長度可由構件清單查看。
 
@@ -152,6 +152,8 @@ Windows 可以用 GitHub 網頁閱讀、編輯程式，或使用 GitHub Desktop 
 - `LiDARScannerTests`：端點投影、PDF／PNG、DXF 幾何與分層、四向立面投影／多段牆合併／門窗高度及選取、3D 材質實際渲染；另含方柱擬合／缺面拒絕／旋轉輪廓距離、Mesh 切片、柱資料保存及匯出後讀回的尺寸／位置／RGB／Mesh、舊格式、損壞檔案與 ZIP 路徑檢查。
 - `LiDARScannerUITests`：首頁、平面／立面／構件切換與旋轉、方柱手動新增／擬合／確認／修改／刪除、無效尺寸拒絕與柱距展示、三項匯出選單、DXF 分享、系統選檔器實際選取、ZIP／DXF 重新開啟與錯誤提示；另保留 Xcode 的啟動測試。
 
+自動柱辨識另有靠牆柱／角柱／獨立柱分類、誤判排除、部分輪廓與確認／刪除保存測試。傾角測試涵蓋已知斜牆、斜地坪、缺地坪／跨度不足、雜訊及家具遮擋排除；介面測試涵蓋公分偏移、方向示意、快速換牆、缺測、放大字體、旋轉與報告分享。
+
 在 Xcode 選擇可用模擬器後，使用 **Product → Test**。記憶體較小的 Mac 可關閉平行測試，使用單台模擬器依序執行。
 
 Debug 版本可在 scheme 的 **Arguments Passed On Launch** 加入：
@@ -161,6 +163,8 @@ Debug 版本可在 scheme 的 **Arguments Passed On Launch** 加入：
 ```
 
 此參數以固定的範例幾何直接開啟結果頁，供版面與輸出測試使用。預覽提供兩份 DXF 匯出；因沒有真實的 `CapturedRoom`，完整 ZIP 選項會停用，不會冒充實際的 RoomPlan 結果。PDF／PNG 產生流程仍由單元測試驗證。重新開啟測試另外使用 `--saved-file-fixture`，詳見開啟舊檔說明。
+
+也可單獨使用 `--automatic-columns-preview` 查看自動柱辨識，或 `--wall-inclination-preview` 查看傾角圖解。兩者均為明示「非實測」的合成資料，不能作為現場辨識或量測精度的證明。
 
 功能測試使用模擬器與固定資料；實際辨識、USDZ 內容、長時間掃描、兩種模式的相機切換及量測誤差仍需在 LiDAR 實機驗證。
 
@@ -186,6 +190,11 @@ Debug 版本可在 scheme 的 **Arguments Passed On Launch** 加入：
 | `RoomPlanExportManager.swift` | RoomPlan 模型、資料、平面圖與 ZIP 輸出 |
 | `RoomPlanCADExporter.swift` | 毫米制 3D／2D DXF、構件分層、門窗洞口與座標轉換 |
 | `RoomPlanWallGeometry.swift` | 立面與 CAD 共用的門窗父牆／共平面關係 |
+| `AutomaticColumnDetector.swift`、`ColumnMeshSection.swift` | 自動柱候選、Mesh 快照與高低水平斷面 |
+| `RoomColumn.swift`、`ColumnEditorViewController.swift` | 柱資料、部分輪廓、距離及檢查／修正／確認 |
+| `WallInclinationAnalyzer.swift`、`WallInclinationReport.swift` | Mesh 平面擬合、重力偏垂、地坪參考與量測品質 |
+| `WallInclinationViewController.swift`、`WallInclinationVisualViews.swift` | 公分偏移、側視圖、平面圖方向及詳細資料 |
+| `WallInclinationExporter.swift` | 傾角 PDF／CSV／JSON 報告 |
 | `WallElevationDocument.swift` | 前後左右四向投影、牆面合併、門窗位置與統一高度基準 |
 | `WallElevationRenderer.swift`、`WallElevationView.swift` | 立面繪圖、尺寸、點選、縮放與四方向切換 |
 | `ScanFileImporter.swift` | 首頁檔案讀取、ZIP 辨識、暫存副本與生命週期 |
